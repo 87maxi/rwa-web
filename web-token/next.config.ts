@@ -9,9 +9,8 @@ const nextConfig: NextConfig = {
     // This is needed due to ethers.js type incompatibility with strict TypeScript
     ignoreBuildErrors: true,
   },
-  turbopack: {
-    root: "/Users/joseviejo/2025/cc/PROYECTOS TRAINING/57_RWA_WEB/web-token",
-  },
+  
+  output: "standalone",
 };
 
 export default nextConfig;

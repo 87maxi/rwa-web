@@ -40,8 +40,8 @@ export default function Home() {
       const network = await provider.getNetwork();
       console.log("   Network chainId:", network.chainId);
       
-      if (network.chainId !== 31337n) {
-        throw new Error(`Wrong network! Please switch to Anvil (chainId: 31337). Current: ${network.chainId}`);
+      if (network.chainId !== 81234n) {
+        throw new Error(`Wrong network! Please switch to Besu (chainId: 81234). Current: ${network.chainId}`);
       }
       
       const registryWithProvider = getIdentityRegistryContract(provider);
@@ -71,7 +71,7 @@ export default function Home() {
         console.log("   Asumiendo no registrado");
         setIsRegistered(false);
         setIdentityAddress("");
-        setError("Cannot connect to contracts. Make sure you're on Anvil network (chainId: 31337)");
+        setError("Cannot connect to contracts. Make sure you're on Besu network (chainId: 81234)");
       } else {
         setError(`Error checking registration: ${error.message || "Unknown error"}`);
       }

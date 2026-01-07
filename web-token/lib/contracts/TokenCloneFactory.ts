@@ -3,13 +3,11 @@
  * 
  * This file contains the ABI and deployed addresses for the TokenCloneFactory contract
  * 
- * Deployed on: Anvil Local Network (Chain ID: 31337)
- * Factory Address: 0x5b73C5498c1E3b4dbA84de0F1833c4a029d90519
- * Implementation Address: 0xC7f2Cf4845C6db0e1a1e91ED41Bcd0FcC1b0E141
- * Owner: 0x1804c8AB1F12E6bbf3894d4083f33e07309d1f38
+ * Deployed on: Besu Network (https://besu1.proyectos.codecrypto.academy)
+ * Factory Address: 0x95Ac1Bf6ca44bC847A78936d67556701a764dA84
  */
 
-export const TOKEN_CLONE_FACTORY_ADDRESS = "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9" as const;
+export const TOKEN_CLONE_FACTORY_ADDRESS = "0x95Ac1Bf6ca44bC847A78936d67556701a764dA84" as const;
 export const TOKEN_IMPLEMENTATION_ADDRESS = "" as const;
 
 export const TOKEN_CLONE_FACTORY_ABI = [

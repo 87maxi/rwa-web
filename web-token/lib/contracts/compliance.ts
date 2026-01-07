@@ -1,10 +1,11 @@
 /**
  * Compliance Aggregator Configuration
  * 
- * Address: 0x7FA9385bE102ac3EAc297483Dd6233D62b3e1496
+ * Deployed on: Besu Network (https://besu1.proyectos.codecrypto.academy)
+ * Address: 0xDD75370cd0cd9810E164B5935AadbD31b8609A8b
  */
 
-export const COMPLIANCE_AGGREGATOR_ADDRESS = "0x5b73c5498c1e3b4dba84de0f1833c4a029d90519" as const;
+export const COMPLIANCE_AGGREGATOR_ADDRESS = "0xDD75370cd0cd9810E164B5935AadbD31b8609A8b" as const;
 
 // Minimal ABI for ModularCompliance contract interactions
 export const MODULAR_COMPLIANCE_ABI = [

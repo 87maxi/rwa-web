@@ -3,7 +3,7 @@
  * 
  * This file contains the ABI and deployed address for the TrustedIssuersRegistry contract
  * 
- * Deployed on: Anvil Local Network (Chain ID: 31337)
+ * Deployed on: Besu Network (Chain ID: 81234)
  * Contract Address: 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
  * Deployer: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
  * Block: 3
@@ -290,9 +290,9 @@ export const TRUSTED_ISSUERS_REGISTRY_ABI = [
 
 // Network Configuration
 export const NETWORK_CONFIG = {
-  chainId: 31337,
-  chainName: "Anvil Local",
-  rpcUrl: "http://localhost:8545",
+  chainId: 81234,
+  chainName: "Besu CodeCrypto",
+  rpcUrl: "https://besu1.proyectos.codecrypto.academy",
 } as const;
 
 // Contract Owner Address

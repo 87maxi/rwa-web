@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { ethers } from 'ethers';
 import { 
-  setupAnvilNetwork, 
+  setupBesuNetwork, 
   getWalletName,
   debugWallets 
 } from '@/lib/contracts';
@@ -55,13 +55,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       return null;
     }
 
-    // Create a custom network for Anvil to avoid unnecessary RPC calls
-    const anvilNetwork = {
-      chainId: 31337,
-      name: 'anvil',
+    // Create a custom network for Besu to avoid unnecessary RPC calls
+    const besuNetwork = {
+      chainId: 81234,
+      name: 'besu',
     };
 
-    return new ethers.BrowserProvider(walletProvider, anvilNetwork);
+    return new ethers.BrowserProvider(walletProvider, besuNetwork);
   }, []);
 
   // Check if wallet is already connected on mount
@@ -176,8 +176,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         throw new Error('No accounts found. Please create an account in your wallet.');
       }
 
-      // Setup/switch to Anvil network
-      await setupAnvilNetwork();
+      // Setup/switch to Besu network
+      await setupBesuNetwork();
 
       // Set state
       setProvider(browserProvider);

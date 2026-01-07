@@ -4,17 +4,17 @@ import IdentityCloneFactoryABI from '../contracts/IdentityCloneFactory.abi.json'
 
 // Contract addresses from smart_contract.txt
 export const IDENTITY_REGISTRY_ADDRESS = '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512';
-export const IDENTITY_FACTORY_ADDRESS = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
+export const IDENTITY_FACTORY_ADDRESS = '0x098dA1cb1BcfDD6F71b59CAC9Df0fb186b36ACEF';
 
-// Anvil RPC URL 
-export const ANVIL_RPC_URL = 'http://127.0.0.1:8545';
-export const ANVIL_CHAIN_ID = '0x7a69'; // 31337 in hex
+// Besu RPC URL 
+export const BESU_RPC_URL = 'https://besu1.proyectos.codecrypto.academy';
+export const BESU_CHAIN_ID = '0x13D52'; // 81234 in hex
 
 /**
- * Get an ethers provider for the Anvil network
+ * Get an ethers provider for the Besu network
  */
 export function getProvider() {
-  return new ethers.JsonRpcProvider(ANVIL_RPC_URL);
+  return new ethers.JsonRpcProvider(BESU_RPC_URL);
 }
 
 /**
@@ -35,9 +35,9 @@ function getPreferredProvider() {
 }
 
 /**
- * Add or switch to Anvil network in the connected wallet
+ * Add or switch to Besu network in the connected wallet
  */
-export async function setupAnvilNetwork() {
+export async function setupBesuNetwork() {
   const provider = getPreferredProvider();
   if (!provider) {
     throw new Error('No crypto wallet detected');
@@ -46,10 +46,10 @@ export async function setupAnvilNetwork() {
   const walletName = getWalletName();
 
   try {
-    // Try to switch to Anvil network
+    // Try to switch to Besu network
     await provider.request({
       method: 'wallet_switchEthereumChain',
-      params: [{ chainId: ANVIL_CHAIN_ID }],
+      params: [{ chainId: BESU_CHAIN_ID }],
     });
   } catch (switchError) {
     const error = switchError as { code?: number; message?: string };
@@ -60,19 +60,19 @@ export async function setupAnvilNetwork() {
           method: 'wallet_addEthereumChain',
           params: [
             {
-              chainId: ANVIL_CHAIN_ID,
-              chainName: 'Anvil Local',
+              chainId: BESU_CHAIN_ID,
+              chainName: 'Besu CodeCrypto',
               nativeCurrency: {
                 name: 'Ethereum',
                 symbol: 'ETH',
                 decimals: 18,
               },
-              rpcUrls: [ANVIL_RPC_URL],
+              rpcUrls: [BESU_RPC_URL],
             },
           ],
         });
       } catch {
-        throw new Error(`Failed to add Anvil network to ${walletName}`);
+        throw new Error(`Failed to add Besu network to ${walletName}`);
       }
     } else {
       throw error;
