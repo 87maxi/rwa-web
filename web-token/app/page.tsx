@@ -1,167 +1,220 @@
 'use client';
 
 import { useState } from 'react';
-import { ethers } from 'ethers';
-import {
-  TOKEN_CLONE_FACTORY_ADDRESS,
-  NETWORK_CONFIG,
-  GAS_SAVINGS,
-} from '@/lib/contracts';
-import CreateTokenForm from '@/components/CreateTokenForm';
-import TokensList from '@/components/TokensList';
+import Link from 'next/link';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-export default function Home() {
-  const [connected, setConnected] = useState(false);
-  const [userAddress, setUserAddress] = useState('');
-  const [refreshTrigger, setRefreshTrigger] = useState(0);
+const features = [
+  {
+    icon: '⚡',
+    title: 'Gas Efficient',
+    description: 'EIP-1167 Minimal Proxy Pattern saves 98.3% on deployment costs',
+    metric: '98.3% Savings'
+  },
+  {
+    icon: '🔐',
+    title: 'Compliance Automated',
+    description: 'Built-in KYC, accreditation, and jurisdiction verification',
+    metric: 'Zero Manual Work'
+  },
+  {
+    icon: '🪙',
+    title: 'Real World Assets',
+    description: 'Create fully-compliant RWA tokens with investor claims',
+    metric: 'Production Ready'
+  },
+  {
+    icon: '⛓️',
+    title: 'Blockchain Native',
+    description: 'Integrated with identity registries and compliance aggregators',
+    metric: 'Decentralized'
+  }
+];
 
-  const handleTokenCreated = () => {
-    setRefreshTrigger(prev => prev + 1);
-  };
+const stats = [
+  { label: 'Gas Savings', value: '98.3%', subtext: 'vs. Full Deployment' },
+  { label: 'Claim Types', value: '5+', subtext: 'KYC, Accreditation, etc.' },
+  { label: 'Compliance', value: 'Automated', subtext: 'Zero Configuration' },
+];
 
-  const connectWallet = async () => {
-    if (!window.ethereum) {
-      alert('Por favor instala MetaMask para continuar!');
-      return;
-    }
+export default function HomePage() {
+  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
 
-    try {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
-      const address = await signer.getAddress();
-      
-      setUserAddress(address);
-      setConnected(true);
-      
-      console.log('Wallet conectada:', address);
-    } catch (err) {
-      console.error('Error conectando wallet:', err);
-      alert('Error al conectar la wallet');
-    }
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const { clientX, clientY } = e;
+    setMousePosition({ x: clientX, y: clientY });
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 py-12 px-4 font-sans dark:from-gray-900 dark:via-gray-800 dark:to-gray-900">
-      <div className="mx-auto max-w-6xl">
-        {/* Header */}
-        <div className="mb-8 text-center">
-          <h1 className="mb-2 text-4xl font-bold text-gray-900 dark:text-white">
-            🚀 RWA Token Factory
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-300">
-            Create compliant security tokens with automated investor verification
-          </p>
-          
-          {/* Navigation */}
-          <div className="mt-4 flex justify-center gap-4">
-            <a
-              href="/"
-              className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white"
-            >
-              🏭 Factory
-            </a>
-            <a
-              href="/marketplace"
-              className="rounded-lg bg-green-600 px-6 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-700"
-            >
-              🏪 Marketplace
-            </a>
-          </div>
-        </div>
-
-        {/* Wallet Connection */}
-        <div className="mb-6 flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4 shadow-md dark:border-gray-700 dark:bg-gray-800">
-          <div>
-            <p className="text-sm text-gray-600 dark:text-gray-400">Wallet Status</p>
-            {connected ? (
-              <p className="font-mono text-sm font-semibold text-green-600 dark:text-green-400">
-                ✓ Connected: {userAddress.slice(0, 10)}...{userAddress.slice(-8)}
-              </p>
-            ) : (
-              <p className="text-sm text-gray-500">Not connected</p>
-            )}
-          </div>
-          {!connected && (
-            <button
-              onClick={connectWallet}
-              className="rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700"
-            >
-              Connect Wallet
-            </button>
-          )}
-        </div>
-
-        {/* Gas Savings Info */}
-        <div className="mb-6 rounded-lg border border-green-200 bg-green-50 p-4 dark:border-green-900 dark:bg-green-950">
-          <h3 className="mb-2 flex items-center gap-2 font-semibold text-green-900 dark:text-green-100">
-            ⚡ Gas Efficiency with EIP-1167 Clone Pattern
-          </h3>
-          <div className="grid gap-3 text-sm md:grid-cols-3">
-            <div className="rounded-lg bg-white p-3 dark:bg-gray-900">
-              <p className="text-green-700 dark:text-green-300">Clone Deployment:</p>
-              <p className="text-xl font-bold text-green-900 dark:text-green-100">{GAS_SAVINGS.cloneDeployment}</p>
-            </div>
-            <div className="rounded-lg bg-white p-3 dark:bg-gray-900">
-              <p className="text-green-700 dark:text-green-300">Normal Deployment:</p>
-              <p className="text-xl font-bold text-green-900 dark:text-green-100">{GAS_SAVINGS.fullDeployment}</p>
-            </div>
-            <div className="rounded-lg bg-white p-3 dark:bg-gray-900">
-              <p className="text-green-700 dark:text-green-300">Savings:</p>
-              <p className="text-xl font-bold text-green-900 dark:text-green-100">{GAS_SAVINGS.savings}</p>
-            </div>
-          </div>
-        </div>
-
-        {connected && (
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Create Token Form */}
-            <div>
-              <CreateTokenForm 
-                userAddress={userAddress}
-                onSuccess={handleTokenCreated}
-              />
-            </div>
-
-            {/* Tokens List */}
-            <div>
-              <TokensList 
-                adminAddress={userAddress}
-                refreshTrigger={refreshTrigger}
-              />
-            </div>
-          </div>
-        )}
-
-        {!connected && (
-          <div className="rounded-lg border border-blue-200 bg-blue-50 p-8 text-center dark:border-blue-800 dark:bg-blue-900/20">
-            <p className="text-lg text-blue-900 dark:text-blue-300">
-              👆 Connect your wallet to start creating RWA tokens
-            </p>
-          </div>
-        )}
-
-        {/* Info Footer */}
-        <div className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950">
-          <h4 className="mb-2 font-semibold text-blue-900 dark:text-blue-100">
-            💡 About RWA Tokens
-          </h4>
-          <p className="mb-3 text-sm text-blue-800 dark:text-blue-200">
-            Create compliant Real World Asset (RWA) tokens using the EIP-1167 Minimal Proxy pattern.
-            Each token includes automated compliance checks and investor claim requirements.
-          </p>
-          <ul className="list-inside list-disc space-y-1 text-sm text-blue-800 dark:text-blue-200">
-            <li>98.3% gas savings with clone pattern</li>
-            <li>Automated compliance verification</li>
-            <li>Investor claim requirements (KYC, Accreditation, Jurisdiction)</li>
-            <li>Integrates with Compliance Aggregator</li>
-            <li>MongoDB storage for easy querying</li>
-          </ul>
-          <div className="mt-3 text-xs text-blue-700 dark:text-blue-300">
-            <p>Factory: <code className="font-mono">{TOKEN_CLONE_FACTORY_ADDRESS}</code></p>
-            <p>Network: {NETWORK_CONFIG.chainName} (Chain ID: {NETWORK_CONFIG.chainId})</p>
-          </div>
-        </div>
+    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white overflow-hidden" onMouseMove={handleMouseMove}>
+      {/* Animated background elements */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none">
+        <div
+          className="absolute w-96 h-96 bg-gradient-to-r from-emerald-500/10 to-blue-500/10 rounded-full filter blur-3xl"
+          style={{
+            left: `${mousePosition.x - 192}px`,
+            top: `${mousePosition.y - 192}px`,
+            transition: 'all 0.3s ease-out',
+          }}
+        />
+        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-b from-blue-500/10 to-transparent rounded-full filter blur-3xl" />
+        <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-gradient-to-t from-emerald-500/10 to-transparent rounded-full filter blur-3xl" />
       </div>
+
+      <Header />
+
+      <main className="relative z-10">
+        {/* Hero Section */}
+        <section className="min-h-screen flex items-center justify-center px-4 pt-20">
+          <div className="max-w-6xl mx-auto text-center space-y-8">
+            {/* Badge */}
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 backdrop-blur-sm">
+              <span className="text-sm text-emerald-300">✨ RWA Solutions</span>
+            </div>
+
+            {/* Main Headline */}
+            <h1 className="text-5xl md:text-7xl font-bold leading-tight">
+              Create Compliant
+              <br />
+              <span className="bg-gradient-to-r from-emerald-400 via-blue-500 to-emerald-400 bg-clip-text text-transparent">
+                Real World Assets
+              </span>
+            </h1>
+
+            {/* Subheading */}
+            <p className="text-xl md:text-2xl text-slate-300 max-w-2xl mx-auto">
+              Deploy tokenized real-world assets with automated compliance, minimal gas costs, and built-in investor verification.
+            </p>
+
+            {/* CTAs */}
+            <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
+              <Link href="/factory">
+                <Button size="lg" className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white border-0">
+                  🚀 Create Token
+                </Button>
+              </Link>
+              <Link href="/marketplace">
+                <Button size="lg" className="border-2 border-emerald-500 text-white hover:bg-emerald-500/20 bg-transparent">
+                  🏪 View Marketplace
+                </Button>
+              </Link>
+            </div>
+
+            {/* Trust Indicators */}
+            <div className="grid grid-cols-3 gap-4 pt-12 max-w-2xl mx-auto">
+              {stats.map((stat, idx) => (
+                <div key={idx} className="p-4 rounded-lg bg-white/5 border border-white/10 backdrop-blur-sm">
+                  <div className="text-2xl font-bold text-emerald-400">{stat.value}</div>
+                  <div className="text-xs text-slate-400 mt-1">{stat.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Features Section */}
+        <section id="features" className="py-20 px-4">
+          <div className="max-w-6xl mx-auto">
+            <div className="text-center mb-16">
+              <h2 className="text-4xl md:text-5xl font-bold mb-4">
+                Powerful Features
+              </h2>
+              <p className="text-slate-400 text-lg">Everything you need to launch compliant RWA tokens</p>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-6">
+              {features.map((feature, idx) => (
+                <Card key={idx} className="border-emerald-500/40 bg-gradient-to-br from-slate-900/90 via-slate-950/95 to-slate-900/90 backdrop-blur hover:border-emerald-500/70 hover:from-slate-900/95 hover:via-slate-950/98 hover:to-slate-900/95 transition-all duration-300 cursor-pointer group shadow-lg shadow-emerald-500/10 hover:shadow-emerald-500/20">
+                  <CardHeader>
+                    <div className="text-4xl mb-4 group-hover:scale-110 transition-transform">{feature.icon}</div>
+                    <CardTitle className="text-white">{feature.title}</CardTitle>
+                    <CardDescription className="text-slate-300">{feature.description}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="inline-block px-3 py-1 rounded-full bg-emerald-500/30 text-emerald-200 text-sm font-medium border border-emerald-500/50">
+                      {feature.metric}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Why RWA Section */}
+        <section id="why" className="py-20 px-4 border-t border-white/10">
+          <div className="max-w-6xl mx-auto">
+            <div className="grid md:grid-cols-2 gap-12 items-center">
+              {/* Left side - Text */}
+              <div>
+                <h2 className="text-4xl font-bold mb-6">Why Real World Assets?</h2>
+                <div className="space-y-4 text-slate-300">
+                  <p>
+                    Real World Assets unlock trillions in value by bringing physical and traditional assets on-chain. From real estate and commodities to securities and receivables.
+                  </p>
+                  <p>
+                    Our RWA Token Factory removes technical barriers, regulatory complexity, and high costs. Deploy compliant tokens in minutes instead of months.
+                  </p>
+                  <div className="space-y-3 mt-8">
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span>EIP-1167 Minimal Proxy for 98% gas savings</span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span>Automated compliance with identity registries</span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span>Built-in claim and verification system</span>
+                    </div>
+                    <div className="flex gap-3">
+                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span>MongoDB storage for token metadata</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right side - Visual */}
+              <div className="relative h-96 rounded-2xl overflow-hidden border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 to-blue-500/10 backdrop-blur-sm p-8 flex items-center justify-center">
+                <div className="absolute inset-0 opacity-20">
+                  <div className="absolute top-0 left-0 w-40 h-40 bg-emerald-500 rounded-full blur-3xl" />
+                  <div className="absolute bottom-0 right-0 w-40 h-40 bg-blue-500 rounded-full blur-3xl" />
+                </div>
+                <div className="relative z-10 text-center">
+                  <div className="text-6xl mb-4">⬡</div>
+                  <p className="text-sm text-slate-400">
+                    EIP-1167 Minimal Proxy Architecture
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* CTA Section */}
+        <section className="py-20 px-4 border-t border-white/10">
+          <div className="max-w-2xl mx-auto text-center space-y-8">
+            <h2 className="text-4xl md:text-5xl font-bold">
+              Ready to Launch?
+            </h2>
+            <p className="text-xl text-slate-300">
+              Create your first RWA token in minutes. No setup required.
+            </p>
+            <Link href="/factory">
+              <Button size="lg" className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white border-0 mx-auto">
+                Get Started →
+              </Button>
+            </Link>
+          </div>
+        </section>
+      </main>
+
+      <Footer />
     </div>
   );
 }

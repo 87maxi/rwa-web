@@ -1,14 +1,20 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
 import { Token } from '@/types/token';
 import { CLAIM_DESCRIPTIONS } from '@/types/token';
+import { TOKEN_CLONE_FACTORY_ADDRESS } from '@/lib/contracts';
 
 export default function MarketplacePage() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [account, setAccount] = useState<string>('');
+  const [balance, setBalance] = useState<string>('');
+  const [tokenBalances, setTokenBalances] = useState<Record<string, { adminBalance: string; userBalance: string }>>({});
+  const [tokenPrices, setTokenPrices] = useState<Record<string, number>>({});
   const [buying, setBuying] = useState<string | null>(null);
   const [transferring, setTransferring] = useState<string | null>(null);
   const [checkingCompliance, setCheckingCompliance] = useState<string | null>(null);
@@ -24,8 +30,22 @@ export default function MarketplacePage() {
         if (accounts && accounts.length > 0) {
           setAccount(accounts[0]);
           setError(null);
+          loadBalance(accounts[0]);
+          // Reload token balances when account changes
+          if (tokens.length > 0) {
+            loadTokenBalances(tokens);
+          }
         } else {
           setAccount('');
+          setBalance('');
+          // Clear user balances when disconnected
+          setTokenBalances(prev => {
+            const updated = { ...prev };
+            Object.keys(updated).forEach(key => {
+              updated[key] = { ...updated[key], userBalance: '0' };
+            });
+            return updated;
+          });
         }
       };
 
@@ -38,6 +58,34 @@ export default function MarketplacePage() {
     }
   }, []);
 
+  // Reload token balances when account changes or when tokens are loaded with account available
+  useEffect(() => {
+    if (tokens.length > 0) {
+      console.log('🔄 Reloading token balances, account:', account || 'not connected');
+      loadTokenBalances(tokens);
+    }
+  }, [account]);
+
+  const loadBalance = async (address: string) => {
+    if (!address) {
+      setBalance('');
+      return;
+    }
+    
+    try {
+      const { ethers } = await import('ethers');
+      if (typeof window !== 'undefined' && window.ethereum) {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const balance = await provider.getBalance(address);
+        const formattedBalance = ethers.formatEther(balance);
+        setBalance(parseFloat(formattedBalance).toFixed(4));
+      }
+    } catch (err) {
+      console.error('Error loading balance:', err);
+      setBalance('Error');
+    }
+  };
+
   const checkWallet = async () => {
     if (typeof window !== 'undefined' && window.ethereum) {
       try {
@@ -45,6 +93,11 @@ export default function MarketplacePage() {
         if (accounts && accounts.length > 0) {
           setAccount(accounts[0]);
           console.log('✅ Wallet connected:', accounts[0]);
+          loadBalance(accounts[0]);
+          // Reload token balances if tokens are already loaded
+          if (tokens.length > 0) {
+            loadTokenBalances(tokens);
+          }
         }
       } catch (err) {
         console.error('Error checking wallet:', err);
@@ -66,6 +119,11 @@ export default function MarketplacePage() {
         setAccount(accounts[0]);
         setError(null);
         console.log('✅ Wallet connected:', accounts[0]);
+        loadBalance(accounts[0]);
+        // Reload token balances when wallet connects
+        if (tokens.length > 0) {
+          loadTokenBalances(tokens);
+        }
         
         alert(`✅ Wallet Connected!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n🔐 Account:\n${accounts[0]}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
       }
@@ -101,6 +159,11 @@ export default function MarketplacePage() {
         setAccount(accounts[0]);
         setError(null);
         console.log('✅ Switched to:', accounts[0]);
+        loadBalance(accounts[0]);
+        // Reload token balances when account switches
+        if (tokens.length > 0) {
+          loadTokenBalances(tokens);
+        }
         
         // Show success message
         alert(`✅ Account Switched!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n🔄 New Account:\n${accounts[0]}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -130,11 +193,149 @@ export default function MarketplacePage() {
       }
 
       setTokens(result.data);
+      
+      // Load balances and prices after tokens are loaded
+      if (result.data && result.data.length > 0) {
+        loadTokenBalances(result.data);
+        loadTokenPrices(result.data);
+      }
     } catch (err) {
       console.error('Error loading tokens:', err);
       setError(err instanceof Error ? err.message : 'Failed to load tokens');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadTokenBalances = async (tokensList: Token[]) => {
+    if (!tokensList || tokensList.length === 0) {
+      return;
+    }
+
+    try {
+      const { ethers } = await import('ethers');
+      const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
+
+      let provider: any = null;
+      if (typeof window !== 'undefined' && window.ethereum) {
+        provider = new ethers.BrowserProvider(window.ethereum);
+      } else {
+        // If no wallet, we can still load admin balances using a read-only provider
+        const { NETWORK_CONFIG } = await import('@/lib/contracts');
+        provider = new ethers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl) as any;
+      }
+
+      const balances: Record<string, { adminBalance: string; userBalance: string }> = {};
+
+      for (const token of tokensList) {
+        try {
+          const tokenContract = new ethers.Contract(
+            token.tokenAddress,
+            TOKEN_CLONEABLE_ABI,
+            provider
+          );
+
+          // Get admin balance
+          const tokenDecimals = token.decimals ?? 18; // Default to 18 if undefined
+          const adminBalance = await tokenContract.balanceOf(token.adminAddress);
+          const adminBalanceFormatted = ethers.formatUnits(adminBalance, tokenDecimals);
+
+          // Get user balance if account is connected
+          let userBalanceFormatted = '0';
+          if (account) {
+            try {
+              const userBalance = await tokenContract.balanceOf(account);
+              userBalanceFormatted = ethers.formatUnits(userBalance, tokenDecimals);
+              console.log(`💰 User balance for ${token.symbol} (${token._id}): ${userBalanceFormatted} (raw: ${userBalance.toString()})`);
+            } catch (err) {
+              console.error(`Error loading user balance for token ${token._id}:`, err);
+            }
+          } else {
+            console.log(`⚠️ No account connected, skipping user balance for token ${token.symbol}`);
+          }
+
+          // Format balances respecting token decimals
+          // Show up to the number of decimals the token has, but at least 4 decimal places
+          const decimalsToShow = Math.max(4, tokenDecimals);
+          
+          // Parse balances with validation
+          const adminBalanceNum = isNaN(parseFloat(adminBalanceFormatted)) ? 0 : parseFloat(adminBalanceFormatted);
+          const userBalanceNum = isNaN(parseFloat(userBalanceFormatted)) ? 0 : parseFloat(userBalanceFormatted);
+          
+          // Format with appropriate decimals, removing trailing zeros but keeping at least one decimal if needed
+          const formatBalance = (num: number): string => {
+            if (isNaN(num) || !isFinite(num)) {
+              return '0';
+            }
+            const formatted = num.toFixed(decimalsToShow);
+            // Remove trailing zeros, but keep at least one decimal place if the number has decimals
+            return formatted.replace(/\.?0+$/, '') || '0';
+          };
+          
+          balances[token._id || ''] = {
+            adminBalance: formatBalance(adminBalanceNum),
+            userBalance: formatBalance(userBalanceNum)
+          };
+        } catch (err) {
+          console.error(`Error loading balances for token ${token._id}:`, err);
+          balances[token._id || ''] = {
+            adminBalance: 'Error',
+            userBalance: 'Error'
+          };
+        }
+      }
+
+      setTokenBalances(balances);
+    } catch (err) {
+      console.error('Error loading token balances:', err);
+    }
+  };
+
+  const loadTokenPrices = async (tokensList: Token[]) => {
+    if (!tokensList || tokensList.length === 0) {
+      return;
+    }
+
+    try {
+      const { ethers } = await import('ethers');
+      const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
+
+      let provider: any = null;
+      if (typeof window !== 'undefined' && window.ethereum) {
+        provider = new ethers.BrowserProvider(window.ethereum);
+      } else {
+        // Use read-only provider
+        const { NETWORK_CONFIG } = await import('@/lib/contracts');
+        provider = new ethers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl) as any;
+      }
+
+      const prices: Record<string, number> = {};
+
+      for (const token of tokensList) {
+        try {
+          const tokenContract = new ethers.Contract(
+            token.tokenAddress,
+            TOKEN_CLONEABLE_ABI,
+            provider
+          );
+
+          // Get price from contract (in wei)
+          // pricePerToken is stored as: price in ETH * 10^18 wei (price per full token)
+          const priceWei = await tokenContract.pricePerToken();
+          // Convert from wei to ETH to get price per full token
+          const priceEth = parseFloat(ethers.formatEther(priceWei));
+          
+          prices[token._id || ''] = priceEth;
+          console.log(`💰 Token ${token.symbol} price from contract: ${priceEth} ETH per token`);
+        } catch (err) {
+          console.error(`Error loading price for token ${token._id}:`, err);
+          // If price can't be loaded, set to undefined (will show "Price not set")
+        }
+      }
+
+      setTokenPrices(prices);
+    } catch (err) {
+      console.error('Error loading token prices:', err);
     }
   };
 
@@ -149,13 +350,8 @@ export default function MarketplacePage() {
       return;
     }
 
-    if (!token.price) {
-      setError(`❌ Price Not Set\n\nThe token "${token.symbol}" doesn't have a price configured.\n\nContact the token admin to set a price.`);
-      return;
-    }
-
-    const totalPrice = amountNum * token.price;
-
+    let totalPriceWei: bigint | undefined = undefined;
+    
     try {
       setBuying(token._id);
       setError(null);
@@ -171,22 +367,60 @@ export default function MarketplacePage() {
       const signer = await provider.getSigner();
       const buyerAddress = await signer.getAddress();
 
-      // Get token contract instances (both for reading and writing)
-      const tokenContract = new ethers.Contract(
-        token.tokenAddress,
-        TOKEN_CLONEABLE_ABI,
-        signer
-      );
-      
+      // Get token contract instance
       const tokenContractReadOnly = new ethers.Contract(
         token.tokenAddress,
         TOKEN_CLONEABLE_ABI,
         provider
       );
 
-      const purchaseAmount = ethers.parseUnits(amountNum.toString(), token.decimals);
+      // Get price from contract
+      // This is stored as: wei per smallest unit of token
+      const priceWeiPerUnit = await tokenContractReadOnly.pricePerToken();
 
-      console.log(`💰 Buying ${amountNum} ${token.symbol} for ${totalPrice} ETH`);
+      console.log(`📍 Price Debug:`);
+      console.log(`   Raw from contract: ${priceWeiPerUnit.toString()}`);
+      console.log(`   Formatted as ETH per token: ${ethers.formatEther(priceWeiPerUnit * (BigInt(10) ** BigInt(token.decimals)))}`);
+
+      if (priceWeiPerUnit === 0n) {
+        setError(`❌ Price Not Set\n\nThe token "${token.symbol}" doesn't have a price configured in the contract.\n\nContact the token admin to set a price.`);
+        setBuying(null);
+        return;
+      }
+
+      // Get token contract instance for writing
+      const tokenContract = new ethers.Contract(
+        token.tokenAddress,
+        TOKEN_CLONEABLE_ABI,
+        signer
+      );
+
+      // Calculate amount in smallest token units
+      // Example: 1.5 tokens with 18 decimals = 1.5 * 10^18 units
+      const purchaseAmountInUnits = ethers.parseUnits(amountNum.toString(), token.decimals);
+
+      // Calculate total price that contract will verify
+      // Contract formula: totalPrice = pricePerToken * amount
+      // Where:
+      //   pricePerToken = wei per unit (what's stored in contract)
+      //   amount = units being purchased
+      // So: totalPrice = (wei per unit) * (units) = wei
+      const totalPriceWei = priceWeiPerUnit * purchaseAmountInUnits;
+
+      // For display: calculate what the user sees (ETH per token)
+      const tokenUnitsPerToken = BigInt(10) ** BigInt(token.decimals);
+      const pricePerTokenWei = priceWeiPerUnit * tokenUnitsPerToken;
+      const pricePerTokenEth = parseFloat(ethers.formatEther(pricePerTokenWei));
+      const totalPriceEth = amountNum * pricePerTokenEth;
+
+      console.log(`\n💰 PURCHASE DETAILS:`);
+      console.log(`   Amount: ${amountNum} ${token.symbol}`);
+      console.log(`   Amount in units: ${purchaseAmountInUnits.toString()}`);
+      console.log(`   Price per unit (from contract): ${priceWeiPerUnit.toString()} wei`);
+      console.log(`   Calculation: ${priceWeiPerUnit.toString()} * ${purchaseAmountInUnits.toString()} = ${totalPriceWei.toString()}`);
+      console.log(`   Total price in wei: ${totalPriceWei.toString()}`);
+      console.log(`   Total price in ETH: ${ethers.formatEther(totalPriceWei)}`);
+      console.log(`   User will send: value = ${totalPriceWei.toString()} wei\n`);
       
       // Pre-flight checks before attempting transaction
       try {
@@ -196,39 +430,40 @@ export default function MarketplacePage() {
           throw new Error('Token is paused. The admin has temporarily disabled transfers.');
         }
 
-        // Check admin balance
+        // Check admin balance - buyToken will fail if admin doesn't have enough
         const adminBalance = await tokenContractReadOnly.balanceOf(token.adminAddress);
-        if (adminBalance < purchaseAmount) {
+        if (adminBalance < purchaseAmountInUnits) {
           const adminBalanceFormatted = ethers.formatUnits(adminBalance, token.decimals);
-          throw new Error(`Insufficient token supply. Admin has ${adminBalanceFormatted} ${token.symbol}, but you're trying to buy ${amountNum} ${token.symbol}.`);
+          // Format with appropriate decimals
+          const decimalsToShow = Math.max(4, token.decimals);
+          const adminBalanceNum = parseFloat(adminBalanceFormatted);
+          const formattedAdminBalance = adminBalanceNum.toFixed(decimalsToShow).replace(/\.?0+$/, '');
+          throw new Error(`Insufficient token supply. Admin has ${formattedAdminBalance} ${token.symbol}, but you're trying to buy ${amountNum} ${token.symbol}.\n\n💡 The admin needs to mint more tokens first.`);
         }
 
-        // Check if buyer can receive tokens (compliance check)
-        try {
-          const canTransfer = await tokenContractReadOnly.canTransfer(token.adminAddress, buyerAddress, purchaseAmount);
-          if (!canTransfer) {
-            throw new Error('Transfer not compliant. You don\'t meet the compliance requirements for this token.');
-          }
-        } catch (complianceCheckError) {
-          // If canTransfer fails, it might mean compliance is blocking
-          const errorMsg = complianceCheckError instanceof Error ? complianceCheckError.message : String(complianceCheckError);
-          if (errorMsg.includes('compliant') || errorMsg.includes('verified') || errorMsg.includes('Transfer not compliant')) {
-            throw new Error('Transfer not compliant');
-          }
-          // If it's a different error (e.g., function doesn't exist), continue
+        // Check buyer's ETH balance
+        const buyerBalance = await provider.getBalance(buyerAddress);
+        if (buyerBalance < totalPriceWei) {
+          throw new Error(`Insufficient ETH balance. You need ${ethers.formatEther(totalPriceWei)} ETH but only have ${ethers.formatEther(buyerBalance)} ETH.`);
         }
       } catch (preflightError) {
         // Re-throw preflight errors with better context
         throw preflightError;
       }
-      
-      // Transfer tokens from admin to buyer
-      const tx = await tokenContract.transfer(buyerAddress, purchaseAmount);
+      console.log('totalPriceWei', totalPriceWei);
+      // Use buyToken contract method - it handles token transfer and ETH payment
+      const tx = await tokenContract.buyToken(purchaseAmountInUnits, { value: totalPriceWei });
       
       await tx.wait();
       
+      // Reload balances and prices after successful purchase
+      if (tokens.length > 0) {
+        loadTokenBalances(tokens);
+        loadTokenPrices(tokens);
+      }
+      
       setError(null);
-      alert(`✅ Purchase Successful!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n📦 Tokens Received: ${amountNum} ${token.symbol}\n💰 Total Price: ${totalPrice} ETH\n\n📜 Transaction Hash:\n${tx.hash}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+      alert(`✅ Purchase Successful!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n📦 Tokens Received: ${amountNum} ${token.symbol}\n💰 Total Price: ${ethers.formatEther(totalPriceWei)} ETH\n\n📜 Transaction Hash:\n${tx.hash}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
     } catch (err) {
       console.error('Error buying token:', err);
       
@@ -257,6 +492,23 @@ export default function MarketplacePage() {
         errorMsg = '⏸️ Token Paused\n\n';
         errorMsg += 'The token admin has temporarily paused transfers.\n\n';
         errorMsg += 'Please contact the token admin or try again later.';
+      } else if (error.message?.includes('Recipient not verified') || error.reason === 'Recipient not verified') {
+        errorMsg = '🚫 Identity Verification Required\n\n';
+        errorMsg += 'You need to complete identity verification before purchasing tokens.\n\n';
+        errorMsg += '📋 Required Claims:\n';
+        
+        token.requiredClaims.forEach(topic => {
+          const claimName = CLAIM_DESCRIPTIONS[topic]?.name || `Claim ${topic}`;
+          errorMsg += `  • ${claimName}\n`;
+        });
+        
+        errorMsg += '\n💡 What to do:\n';
+        errorMsg += '  1. Go to Identity app (port 4001)\n';
+        errorMsg += '  2. Request required claims from issuers\n';
+        errorMsg += '  3. Wait for approval\n';
+        errorMsg += '  4. Load claims to your identity contract\n';
+        errorMsg += '  5. Try purchasing again\n';
+        errorMsg += '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━';
       } else if (error.message?.includes('Insufficient token supply')) {
         errorMsg = '📦 Insufficient Token Supply\n\n';
         errorMsg += error.message.replace('Insufficient token supply. ', '');
@@ -264,7 +516,7 @@ export default function MarketplacePage() {
       } else if (error.message?.includes('insufficient funds') || error.message?.includes('insufficient balance')) {
         errorMsg = '💸 Insufficient Funds\n\n';
         errorMsg += 'You don\'t have enough ETH in your wallet to complete this transaction.';
-      } else if (error.message?.includes('user rejected') || error.code === 4001) {
+      } else if (error.message?.includes('user rejected') || String(error.code) === '4001') {
         errorMsg = '🚫 Transaction Cancelled\n\n';
         errorMsg += 'You rejected the transaction in MetaMask.';
       } else if (error.message?.includes('execution reverted')) {
@@ -275,7 +527,9 @@ export default function MarketplacePage() {
         if (error.data && error.data !== '0x') {
           try {
             // Try to decode common error messages
-            const contractInterface = new (await import('ethers')).Interface(TOKEN_CLONEABLE_ABI);
+            const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
+            const { ethers: ethersLib } = await import('ethers');
+            const contractInterface = new ethersLib.Interface(TOKEN_CLONEABLE_ABI);
             const decoded = contractInterface.parseError(error.data);
             if (decoded) {
               revertReason = decoded.name;
@@ -291,6 +545,9 @@ export default function MarketplacePage() {
         
         errorMsg = '⚠️ Transaction Reverted\n\n';
         errorMsg += `Error: ${revertReason}\n\n`;
+        if (totalPriceWei !== undefined) {
+          errorMsg += `💰 Value Sent: ${ethers.formatEther(totalPriceWei)} ETH\n\n`;
+        }
         
         // Don't show generic causes if we already have a specific error
         if (!errorMsg.includes('paused') && !errorMsg.includes('compliant') && !errorMsg.includes('Insufficient')) {
@@ -577,6 +834,11 @@ export default function MarketplacePage() {
       
       await tx.wait();
       
+      // Reload balances after successful transfer
+      if (tokens.length > 0) {
+        loadTokenBalances(tokens);
+      }
+      
       setError(null);
       alert(`✅ Transfer Successful!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n📦 Amount: ${amountNum} ${token.symbol}\n📫 To: ${recipient.substring(0, 10)}...${recipient.substring(recipient.length - 8)}\n\n📜 Transaction Hash:\n${tx.hash}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
     } catch (err: any) {
@@ -723,16 +985,18 @@ export default function MarketplacePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <>
+      <Header />
+      <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 pt-20">
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
+              <h1 className="text-3xl font-bold text-white">
                 🏪 Token Marketplace
               </h1>
-              <p className="mt-2 text-gray-600 dark:text-gray-400">
+              <p className="mt-2 text-slate-300">
                 Buy and transfer RWA tokens
               </p>
               
@@ -756,6 +1020,11 @@ export default function MarketplacePage() {
                     <code className="text-sm font-semibold text-gray-900 dark:text-white">
                       {account.substring(0, 6)}...{account.substring(account.length - 4)}
                     </code>
+                    {balance && (
+                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+                        Balance: <span className="font-semibold text-green-600 dark:text-green-400">{balance} ETH</span>
+                      </p>
+                    )}
                   </div>
                   <button
                     onClick={switchAccount}
@@ -824,13 +1093,52 @@ export default function MarketplacePage() {
                 </div>
 
                 {/* Price */}
-                <div className="mb-4 rounded-lg bg-gradient-to-r from-green-50 to-emerald-50 p-4 dark:from-green-900/20 dark:to-emerald-900/20">
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
-                    Price per Token
+                <div className="mb-4 space-y-2">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    💰 Price per Token
                   </p>
-                  <p className="text-2xl font-bold text-green-700 dark:text-green-400">
-                    {token.price !== undefined ? `${token.price} ETH` : 'Price not set'}
-                  </p>
+                  <div className="rounded-lg bg-gradient-to-r from-emerald-50 to-green-50 p-4 dark:from-emerald-900/20 dark:to-green-900/20 border border-emerald-200 dark:border-emerald-800/40">
+                    <div className="space-y-1">
+                      <div className="flex items-baseline gap-2">
+                        <p className="text-4xl font-bold text-emerald-700 dark:text-emerald-400">
+                          {tokenPrices[token._id || ''] !== undefined && tokenPrices[token._id || ''] !== null
+                            ? (() => {
+                                const price = (tokenPrices[token._id || ''] || 0).toString();
+                                const parts = price.split('.');
+                                return (
+                                  <>
+                                    <span>{parts[0]}</span>
+                                    {parts[1] && (
+                                      <span className="text-sm">
+                                        .{parts[1]}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()
+                            : '⏳'}
+                        </p>
+                        {tokenPrices[token._id || ''] !== undefined && tokenPrices[token._id || ''] !== null && (
+                          <span className="text-lg font-semibold text-emerald-700 dark:text-emerald-400">ETH</span>
+                        )}
+                      </div>
+                      {tokenPrices[token._id || ''] !== undefined && tokenPrices[token._id || ''] !== null && (
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          = {(tokenPrices[token._id || ''] * Math.pow(10, 18)).toFixed(0)} wei
+                        </p>
+                      )}
+                    </div>
+                    {tokenPrices[token._id || ''] !== undefined && tokenPrices[token._id || ''] !== null && tokenPrices[token._id || ''] > 0 && (
+                      <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-300 font-medium">
+                        ✓ Available for purchase
+                      </p>
+                    )}
+                    {tokenPrices[token._id || ''] === 0 && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-300 font-medium">
+                        ⚠️ Price not configured
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* Token Info */}
@@ -842,6 +1150,50 @@ export default function MarketplacePage() {
                     <code className="block break-all text-xs text-gray-900 dark:text-white">
                       {token.tokenAddress}
                     </code>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Admin:
+                    </p>
+                    <code className="block break-all text-xs text-gray-900 dark:text-white">
+                      {token.adminAddress}
+                    </code>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Token Factory:
+                    </p>
+                    <code className="block break-all text-xs text-gray-900 dark:text-white">
+                      {TOKEN_CLONE_FACTORY_ADDRESS}
+                    </code>
+                  </div>
+
+                  {/* Balances */}
+                  <div className="mt-3 space-y-2 rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
+                    <div>
+                      <p className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                        Admin Balance:
+                      </p>
+                      <p className="text-sm font-semibold text-blue-700 dark:text-blue-400">
+                        {tokenBalances[token._id || '']?.adminBalance !== undefined 
+                          ? `${tokenBalances[token._id || ''].adminBalance} ${token.symbol}`
+                          : 'Loading...'}
+                      </p>
+                    </div>
+                    {account && (
+                      <div>
+                        <p className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                          Your Balance:
+                        </p>
+                        <p className="text-sm font-semibold text-green-700 dark:text-green-400">
+                          {tokenBalances[token._id || '']?.userBalance !== undefined 
+                            ? `${tokenBalances[token._id || ''].userBalance} ${token.symbol}`
+                            : 'Loading...'}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {token.description && (
@@ -876,11 +1228,12 @@ export default function MarketplacePage() {
                 </div>
 
                 {/* Actions */}
-                {token.price !== undefined && account && (
+                {tokenPrices[token._id || ''] !== undefined && tokenPrices[token._id || ''] > 0 && account && (
                   <div className="mt-4 space-y-2 border-t border-gray-200 pt-4 dark:border-gray-700">
                     <button
                       onClick={() => {
-                        const amount = prompt(`How many ${token.symbol} tokens do you want to buy?\n\nPrice: ${token.price} ETH per token`);
+                        const price = tokenPrices[token._id || ''];
+                        const amount = prompt(`How many ${token.symbol} tokens do you want to buy?\n\nPrice: ${price} ETH per token`);
                         if (amount) {
                           buyToken(token, amount);
                         }
@@ -889,22 +1242,6 @@ export default function MarketplacePage() {
                       className="w-full rounded-lg bg-gradient-to-r from-green-600 to-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-all hover:from-green-700 hover:to-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {buying === token._id ? '💳 Processing...' : '💰 Buy Tokens'}
-                    </button>
-                    
-                    <button
-                      onClick={() => checkCompliance(token)}
-                      disabled={checkingCompliance === token._id}
-                      className="w-full rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {checkingCompliance === token._id ? '🔍 Checking...' : '🔍 Check Compliance'}
-                    </button>
-                    
-                    <button
-                      onClick={() => transferToken(token)}
-                      disabled={transferring === token._id}
-                      className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {transferring === token._id ? '📤 Processing...' : '📤 Transfer Tokens'}
                     </button>
                   </div>
                 )}
@@ -931,9 +1268,6 @@ export default function MarketplacePage() {
               • <strong>Buy Tokens:</strong> Purchase RWA tokens at the listed price (requires compliance claims)
             </p>
             <p>
-              • <strong>Transfer Tokens:</strong> Send your tokens to another address
-            </p>
-            <p>
               • <strong>Switch Account:</strong> Change the connected wallet to view different balances
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-500">
@@ -941,8 +1275,10 @@ export default function MarketplacePage() {
             </p>
           </div>
         </div>
+        </div>
       </div>
-    </div>
+      <Footer />
+    </>
   );
 }
 

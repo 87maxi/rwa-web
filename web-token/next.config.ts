@@ -9,8 +9,12 @@ const nextConfig: NextConfig = {
     // This is needed due to ethers.js type incompatibility with strict TypeScript
     ignoreBuildErrors: true,
   },
-  
+
   output: "standalone",
+
+  turbopack: {
+    root: __dirname,
+  },
 };
 
 export default nextConfig;

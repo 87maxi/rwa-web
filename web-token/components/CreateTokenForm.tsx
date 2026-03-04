@@ -45,8 +45,14 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!name || !symbol || !decimals) {
+    if (!name || !symbol || !decimals || !initialSupply) {
       setError('Please fill in all required fields');
+      return;
+    }
+
+    const initialSupplyNum = parseFloat(initialSupply);
+    if (isNaN(initialSupplyNum) || initialSupplyNum <= 0) {
+      setError('Initial supply must be a positive number');
       return;
     }
 
@@ -67,8 +73,49 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
         throw new Error('MetaMask not available');
       }
 
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
+      // Create provider with explicit network config to avoid ENS resolution on local networks
+      // Get chain ID from MetaMask first to configure network properly
+      let chainId: number;
+      try {
+        const chainIdHex = await window.ethereum.request({ method: 'eth_chainId' }) as string;
+        chainId = Number(BigInt(chainIdHex));
+      } catch {
+        // Fallback to default if chainId retrieval fails
+        chainId = 81234; // Besu network default
+      }
+
+      // Create network object - explicitly disable ENS to avoid errors on local networks
+      // Omit ensAddress to prevent ENS resolution on local networks
+      const network: ethers.Networkish = {
+        chainId: chainId,
+        name: 'besu',
+        // Don't set ensAddress - ethers.js will not try to resolve ENS if it's not set
+      };
+
+      // Create provider with network config to prevent ENS resolution
+      // Wrap in try-catch in case ENS error still occurs during provider creation
+      let provider: ethers.BrowserProvider;
+      let signer: ethers.JsonRpcSigner;
+      
+      try {
+        provider = new ethers.BrowserProvider(window.ethereum, network);
+        signer = await provider.getSigner();
+      } catch (ensError: unknown) {
+        // If ENS error still occurs (shouldn't happen with ensAddress: null, but just in case)
+        const ensErrorMessage = (ensError instanceof Error ? ensError.message : String(ensError)) || '';
+        const isEnsError = ensErrorMessage.includes('ENS') || 
+          (typeof ensError === 'object' && ensError !== null && 'code' in ensError && ensError.code === 'UNSUPPORTED_OPERATION');
+        
+        if (isEnsError) {
+          console.warn('⚠️ ENS error detected, creating provider without network config:', ensError);
+          // Fallback: create provider without network config
+          // This may still trigger ENS errors, but we'll handle them in the main catch block
+          provider = new ethers.BrowserProvider(window.ethereum);
+          signer = await provider.getSigner();
+        } else {
+          throw ensError;
+        }
+      }
       
       const factory = new ethers.Contract(
         TOKEN_CLONE_FACTORY_ADDRESS,
@@ -81,12 +128,18 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
       console.log('📋 Creating token with registries...');
       console.log('  Identity Registry:', IDENTITY_REGISTRY_ADDRESS);
       console.log('  Trusted Issuers Registry:', TRUSTED_ISSUERS_REGISTRY_ADDRESS);
+      console.log('  Initial Supply (maxTotalSupply):', initialSupply);
+      
+      // Convert initial supply to wei using decimals
+      const maxTotalSupply = ethers.parseUnits(initialSupply, parseInt(decimals));
+      console.log('  Max Total Supply (in wei):', maxTotalSupply.toString());
       
       const tx = await factory.createTokenWithRegistries(
         name,
         symbol,
         parseInt(decimals),
         userAddress,
+        maxTotalSupply,                   // Max Total Supply (all tokens will be minted to admin)
         IDENTITY_REGISTRY_ADDRESS,        // Identity Registry
         TRUSTED_ISSUERS_REGISTRY_ADDRESS, // Trusted Issuers Registry
         '0x0000000000000000000000000000000000000000' // Claim Topics Registry (to be configured later)
@@ -94,11 +147,12 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
       
       console.log('📝 Transaction sent:', tx.hash);
       setCurrentStep('Waiting for confirmation...');
-      
+      // After creating the token, fetch and log the admin's token balance
+    
       const receipt = await tx.wait();
       console.log('✅ Token created! Receipt:', receipt);
       console.log('📊 Total logs in receipt:', receipt?.logs?.length || 0);
-
+      
       // Method 1: Try to get token address from event logs
       let tokenAddress: string | null = null;
       
@@ -153,6 +207,29 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
         }
       }
 
+      // Try to fetch admin balance after getting token address
+      try {
+        if (tokenAddress) {
+          // The ABI for the new token: just enough to call balanceOf
+          const MIN_ERC20_ABI = [
+            "function balanceOf(address) view returns (uint256)",
+            "function decimals() view returns (uint8)",
+            "function symbol() view returns (string)"
+          ];
+          const tokenContract = new ethers.Contract(tokenAddress, MIN_ERC20_ABI, signer);
+          // Query the balance and symbol
+          const balance = await tokenContract.balanceOf(userAddress);
+          const tokenDecimals = await tokenContract.decimals();
+          const tokenSymbol = await tokenContract.symbol();
+          const formatBalance = ethers.formatUnits(balance, tokenDecimals);
+          console.log(`💰 BALANCE for user (${userAddress}): ${formatBalance} ${tokenSymbol}`);
+        } else {
+          console.log('⚠️ Could not determine the created token address to fetch balance.');
+        }
+      } catch (err) {
+        console.error('❌ Error fetching admin balance after creation:', err);
+      }
+
       if (!tokenAddress) {
         throw new Error('Could not retrieve token address. Please check the transaction on the block explorer.');
       }
@@ -191,55 +268,8 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
         }
       }
 
-      // Step 3: Mint initial supply (if specified)
-      let mintSuccess = false;
-      let mintErrorMsg = '';
-      
-      if (initialSupply && initialSupply.trim() !== '' && parseFloat(initialSupply) > 0) {
-        try {
-          setCurrentStep(`Minting ${initialSupply} ${symbol} tokens...`);
-          console.log(`💰 Minting initial supply: ${initialSupply} ${symbol}`);
-          
-          const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
-          const tokenContract = new ethers.Contract(
-            tokenAddress,
-            TOKEN_CLONEABLE_ABI,
-            signer
-          );
-
-          // Parse the amount with decimals
-          const mintAmount = ethers.parseUnits(initialSupply, parseInt(decimals));
-          
-          console.log('📝 Sending mint transaction...');
-          const mintTx = await tokenContract.mint(userAddress, mintAmount);
-          console.log('📝 Mint transaction sent:', mintTx.hash);
-          
-          setCurrentStep('Waiting for mint confirmation...');
-          await mintTx.wait();
-          console.log('✅ Initial supply minted successfully!');
-          
-          mintSuccess = true;
-          setCurrentStep('');
-        } catch (mintError) {
-          const error = mintError as { reason?: string; message?: string };
-          console.warn('⚠️ Failed to mint initial supply:', mintError);
-          
-          // Check if error is due to verification requirement
-          if (error.reason?.includes('verified') || error.message?.includes('verified')) {
-            mintErrorMsg = 'Mint failed: You need to register your identity first. Mint manually after registering.';
-            console.warn('Mint failed because recipient needs to be verified first.');
-          } else if (error.reason?.includes('compliant') || error.message?.includes('compliant')) {
-            mintErrorMsg = 'Mint failed: Compliance check failed. Configure registries and verify your identity.';
-            console.warn('Mint failed due to compliance check.');
-          } else {
-            mintErrorMsg = `Mint failed: ${error.reason || error.message || 'Unknown error'}.`;
-            console.warn('Token was created successfully, but initial mint failed.');
-          }
-          
-          // Don't throw - token was created successfully
-          setCurrentStep('');
-        }
-      }
+      // Note: All tokens are automatically minted to admin during initialization
+      // No need to mint separately anymore
 
       // Step 4: Set compliance (if selected)
       let complianceAddress = '';
@@ -317,11 +347,7 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
           ? '\n⚠ Compliance not set (optional feature)'
           : '';
       
-      const mintMessage = mintSuccess 
-        ? `\n✓ Initial supply minted: ${initialSupply} ${symbol}` 
-        : initialSupply && parseFloat(initialSupply) > 0
-          ? `\n⚠ Mint failed: ${mintErrorMsg || 'Unknown error'}`
-          : '';
+      const mintMessage = `\n✓ Initial supply automatically minted: ${initialSupply} ${symbol} (all tokens minted to admin)`;
       
       const claimTopicsMessage = selectedClaims.length > 0
         ? `\n⚠ ClaimTopicsRegistry: Configure manually with topics: ${selectedClaims.join(', ')}`
@@ -343,9 +369,94 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
       setCurrentStep('');
       
       onSuccess();
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Error creating token:', err);
-      setError(err instanceof Error ? err.message : 'Failed to create token');
+      
+      let errorMsg = '❌ Failed to Create Token\n\n';
+      
+      // Type guard helper
+      const isErrorWithCode = (e: unknown): e is { code?: string; message?: string; reason?: string; data?: unknown; error?: unknown } => {
+        return typeof e === 'object' && e !== null;
+      };
+      
+      const errorObj = isErrorWithCode(err) ? err : {};
+      const errorMessage = errorObj.message || (err instanceof Error ? err.message : '');
+      const errorCode = errorObj.code;
+      const errorReason = errorObj.reason;
+      
+      // Handle ethers.js specific errors
+      if (errorCode === 'UNSUPPORTED_OPERATION' && errorMessage.includes('ENS')) {
+        // Ignore ENS errors on local networks - this is not a real error
+        // Just log it and continue with the actual error if there is one
+        console.warn('⚠️ ENS not supported on local network (this is expected):', errorMessage);
+        // Don't show this as an error to the user - it's expected on local networks
+        // Reset state and return silently
+        setCreating(false);
+        setCurrentStep('');
+        return;
+      } else if (errorCode === 'ACTION_REJECTED' || errorMessage.includes('user rejected')) {
+        errorMsg += '🚫 Transaction Cancelled\n\nYou rejected the transaction in MetaMask';
+      } else if (errorCode === 'CALL_EXCEPTION' || errorMessage.includes('execution reverted')) {
+        errorMsg += '⚠️ Transaction Reverted\n\n';
+        
+        // Try to extract revert reason
+        let revertReason = '';
+        if (errorReason) {
+          revertReason = errorReason;
+        } else if (errorObj.error && typeof errorObj.error === 'object' && 'message' in errorObj.error) {
+          revertReason = String(errorObj.error.message);
+        } else if (errorObj.data && typeof errorObj.data === 'object' && 'message' in errorObj.data) {
+          revertReason = String(errorObj.data.message);
+        } else if (errorObj.error && typeof errorObj.error === 'object' && 'data' in errorObj.error) {
+          const errorData = errorObj.error.data;
+          if (errorData && typeof errorData === 'object' && 'message' in errorData) {
+            revertReason = String(errorData.message);
+          } else if (typeof errorData === 'string') {
+            // Try to decode error data
+            try {
+              const { AbiCoder } = await import('ethers');
+              const abiCoder = AbiCoder.defaultAbiCoder();
+              revertReason = abiCoder.decode(['string'], errorData)[0];
+            } catch (decodeErr) {
+              console.warn('Could not decode error data:', decodeErr);
+            }
+          }
+        }
+        
+        if (revertReason) {
+          errorMsg += `Reason: ${revertReason}\n\n`;
+        }
+        
+        errorMsg += '💡 Common causes:\n';
+        errorMsg += ' • Invalid registry addresses\n';
+        errorMsg += ' • Registry contracts not deployed\n';
+        errorMsg += ' • Registry contracts do not implement required interfaces\n';
+        errorMsg += ' • Max total supply is 0 or invalid\n';
+        errorMsg += ' • Admin address is invalid\n';
+        errorMsg += ' • Contract verification/compliance check failed\n';
+        errorMsg += ' • Gas estimation failed';
+      } else if (errorCode === 'NETWORK_ERROR' || errorMessage.includes('network')) {
+        errorMsg += '🌐 Network Error\n\nPlease check your connection to the blockchain';
+      } else if (errorMessage) {
+        errorMsg += errorMessage;
+      } else {
+        errorMsg += 'Unknown error occurred. Please check the console for details.';
+      }
+      
+      // Log detailed error information for debugging
+      if (isErrorWithCode(err)) {
+        console.error('Detailed error information:', {
+          code: err.code,
+          message: err.message,
+          reason: err.reason,
+          data: err.data,
+          error: err.error
+        });
+      } else {
+        console.error('Error is not an object:', err);
+      }
+      
+      setError(errorMsg);
       setCurrentStep('');
     } finally {
       setCreating(false);
@@ -422,10 +533,10 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
           </p>
         </div>
 
-        {/* Initial Supply */}
+        {/* Initial Supply (Max Total Supply) */}
         <div>
           <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-            Initial Supply (Optional)
+            Initial Supply (Max Total Supply) <span className="text-red-500">*</span>
           </label>
           <input
             type="text"
@@ -435,14 +546,15 @@ export default function CreateTokenForm({ userAddress, onSuccess }: CreateTokenF
               const value = e.target.value.replace(/[^0-9.]/g, '');
               setInitialSupply(value);
             }}
-            placeholder="0"
+            placeholder="1000000"
+            required
             className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
           />
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Amount of tokens to mint to your address after creation. Leave empty to mint later.
+            Total supply of tokens. All tokens will be automatically minted to your address (admin) upon creation.
             {initialSupply && parseFloat(initialSupply) > 0 && (
               <span className="block mt-1 text-blue-600 dark:text-blue-400">
-                Will mint: {initialSupply} {symbol || 'tokens'}
+                Will mint: {initialSupply} {symbol || 'tokens'} to admin address
               </span>
             )}
           </p>

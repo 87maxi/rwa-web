@@ -9,6 +9,7 @@
 import { useState, useEffect } from 'react';
 import { Token } from '@/types/token';
 import { CLAIM_DESCRIPTIONS } from '@/types/token';
+import { TOKEN_CLONE_FACTORY_ADDRESS } from '@/lib/contracts';
 
 interface TokensListProps {
   adminAddress?: string;
@@ -26,16 +27,134 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
   const [editingPrice, setEditingPrice] = useState<string | null>(null); // tokenId being edited
   const [newPrice, setNewPrice] = useState<string>('');
   const [tokenSupportsCompliance, setTokenSupportsCompliance] = useState<Record<string, boolean>>({});
+  const [adminBalances, setAdminBalances] = useState<Record<string, { balance: string; symbol: string }>>({});
+  const [tokenPrices, setTokenPrices] = useState<Record<string, number>>({});
 
   useEffect(() => {
     loadTokens();
   }, [adminAddress, refreshTrigger]);
+
+  useEffect(() => {
+    if (tokens.length > 0 && adminAddress) {
+      loadAdminBalances();
+      loadTokenPrices();
+    }
+  }, [tokens, adminAddress]);
 
   // Assume all tokens support compliance - let the transaction fail if they don't
   const checkComplianceSupport = async (tokenAddress: string): Promise<boolean> => {
     // Simply return true for all tokens
     // If addComplianceModule doesn't exist, the transaction will fail with a clear error
     return true;
+  };
+
+  const loadAdminBalances = async () => {
+    if (!adminAddress || typeof window === 'undefined' || !window.ethereum) {
+      return;
+    }
+
+    try {
+      const { ethers } = await import('ethers');
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      
+      const MIN_ERC20_ABI = [
+        "function balanceOf(address) view returns (uint256)",
+        "function decimals() view returns (uint8)",
+        "function symbol() view returns (string)"
+      ];
+
+      const balances: Record<string, { balance: string; symbol: string }> = {};
+
+      for (const token of tokens) {
+        if (!token.tokenAddress || !token.adminAddress) continue;
+
+        try {
+          const tokenContract = new ethers.Contract(token.tokenAddress, MIN_ERC20_ABI, provider);
+          const [balance, decimals, symbol] = await Promise.all([
+            tokenContract.balanceOf(token.adminAddress),
+            tokenContract.decimals(),
+            tokenContract.symbol()
+          ]);
+
+          const formattedBalance = ethers.formatUnits(balance, decimals);
+          // Format balance respecting token decimals
+          // Show up to the number of decimals the token has, but at least 4 decimal places
+          const tokenDecimals = Number(decimals) || 18; // Default to 18 if invalid
+          const decimalsToShow = Math.max(4, tokenDecimals);
+          const balanceNum = parseFloat(formattedBalance);
+          
+          // Format with appropriate decimals, removing trailing zeros but keeping at least one decimal if needed
+          const formattedBalanceWithDecimals = (isNaN(balanceNum) || !isFinite(balanceNum) 
+            ? '0' 
+            : balanceNum.toFixed(decimalsToShow).replace(/\.?0+$/, '') || '0');
+          
+          balances[token._id || token.tokenAddress] = {
+            balance: formattedBalanceWithDecimals,
+            symbol: symbol
+          };
+        } catch (err) {
+          console.error(`Error loading balance for token ${token.tokenAddress}:`, err);
+          balances[token._id || token.tokenAddress] = {
+            balance: 'Error',
+            symbol: token.symbol || 'N/A'
+          };
+        }
+      }
+
+      setAdminBalances(balances);
+    } catch (err) {
+      console.error('Error loading admin balances:', err);
+    }
+  };
+
+  const loadTokenPrices = async () => {
+    if (tokens.length === 0) {
+      return;
+    }
+
+    try {
+      const { ethers } = await import('ethers');
+      const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
+
+      let provider: any = null;
+      if (typeof window !== 'undefined' && window.ethereum) {
+        provider = new ethers.BrowserProvider(window.ethereum);
+      } else {
+        // Use read-only provider
+        const { NETWORK_CONFIG } = await import('@/lib/contracts');
+        provider = new ethers.JsonRpcProvider(NETWORK_CONFIG.rpcUrl) as any;
+      }
+
+      const prices: Record<string, number> = {};
+
+      for (const token of tokens) {
+        if (!token.tokenAddress) continue;
+
+        try {
+          const tokenContract = new ethers.Contract(
+            token.tokenAddress,
+            TOKEN_CLONEABLE_ABI,
+            provider
+          );
+
+          // Get price from contract (stored as wei per unit)
+          const priceWeiPerUnit = await tokenContract.pricePerToken();
+          // Convert to wei per token by multiplying by decimals
+          const tokenUnitsPerToken = BigInt(10) ** BigInt(token.decimals);
+          const priceWeiPerToken = priceWeiPerUnit * tokenUnitsPerToken;
+          // Convert from wei to ETH
+          const priceEth = parseFloat(ethers.formatEther(priceWeiPerToken));
+
+          prices[token._id || ''] = priceEth;
+        } catch (err) {
+          console.error(`Error loading price for token ${token._id}:`, err);
+        }
+      }
+
+      setTokenPrices(prices);
+    } catch (err) {
+      console.error('Error loading token prices:', err);
+    }
   };
 
   const loadTokens = async () => {
@@ -308,7 +427,7 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
     }
 
     if (editingPrice === token._id) {
-      // Save price
+      // Save price - first update contract, then database
       try {
         const priceValue = parseFloat(newPrice);
         if (isNaN(priceValue) || priceValue < 0) {
@@ -316,6 +435,42 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
           return;
         }
 
+        // Check if wallet is available
+        if (typeof window === 'undefined' || !window.ethereum) {
+          throw new Error('MetaMask is not installed.\n\nPlease install MetaMask to set token price.');
+        }
+
+        // Step 1: Set price on blockchain contract
+        const { ethers } = await import('ethers');
+        const { TOKEN_CLONEABLE_ABI } = await import('@/lib/contracts/TokenCloneable');
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner();
+        
+        const tokenContract = new ethers.Contract(
+          token.tokenAddress,
+          TOKEN_CLONEABLE_ABI,
+          signer
+        );
+
+        // Convert admin input to wei per unit (not per token)
+        // Admin input: "1" = 1 ETH per token
+        // Store as: 1 ETH / (10^decimals units per token) = wei per unit
+        const pricePerTokenWei = ethers.parseEther(priceValue.toString());
+        const tokenUnitsPerToken = BigInt(10) ** BigInt(token.decimals);
+        const pricePerUnitWei = pricePerTokenWei / tokenUnitsPerToken;
+
+        console.log(`💰 Setting price on contract:`);
+        console.log(`   Admin input: ${priceValue} ETH per token`);
+        console.log(`   Token decimals: ${token.decimals}`);
+        console.log(`   Storing in contract: ${pricePerUnitWei.toString()} wei per unit`);
+        console.log(`   Formatted: ${ethers.formatEther(pricePerUnitWei * tokenUnitsPerToken)} ETH per token`);
+
+        const tx = await tokenContract.setPrice(pricePerUnitWei);
+        await tx.wait();
+        console.log('✅ Price set on contract:', tx.hash);
+
+        // Step 2: Update price in database
         const response = await fetch(`/api/tokens/${token._id}/price`, {
           method: 'POST',
           headers: {
@@ -329,13 +484,21 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
         const result = await response.json();
 
         if (!result.success) {
-          throw new Error(result.message || 'Failed to update price');
+          throw new Error(result.message || 'Failed to update price in database');
         }
 
-        console.log('✅ Price updated:', priceValue, 'ETH');
+        console.log('✅ Price updated in database:', priceValue, 'ETH');
+
+        // Update local price state immediately
+        if (token._id) {
+          setTokenPrices(prev => ({
+            ...prev,
+            [token._id || '']: priceValue
+          }));
+        }
         
         setError(null);
-        alert(`✅ Price Updated!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n💰 New Price: ${priceValue} ETH\n📦 Token: ${token.symbol}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+        alert(`✅ Price Updated!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n💰 New Price: ${priceValue} ETH\n📦 Token: ${token.symbol}\n\n📜 Transaction Hash:\n${tx.hash}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         
         await loadTokens();
         setEditingPrice(null);
@@ -343,7 +506,17 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
       } catch (err: any) {
         console.error('Error updating price:', err);
         
-        const errorMsg = `❌ Failed to Update Price\n\n⚠️ Database Error\n\n${err instanceof Error ? err.message : 'Failed to update price'}`;
+        const error = err as { reason?: string; message?: string; code?: string; data?: string };
+        let errorMsg = '';
+        
+        if (error.message?.includes('user rejected') || String(error.code) === '4001') {
+          errorMsg = '🚫 Transaction Cancelled\n\nYou rejected the transaction in MetaMask.';
+        } else if (error.message?.includes('execution reverted')) {
+          errorMsg = `⚠️ Transaction Reverted\n\n${error.reason || error.message || 'Contract execution reverted'}\n\n💡 Make sure you are the token admin.`;
+        } else {
+          errorMsg = `❌ Failed to Update Price\n\n${error.message || 'Unknown error occurred'}`;
+        }
+        
         setError(errorMsg);
         alert(errorMsg);
       }
@@ -400,12 +573,15 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
             >
               <div className="mb-3 flex items-start justify-between">
                 <div className="flex-1">
-                  <div className="mb-2 flex items-center gap-3">
+                  <div className="mb-2 flex items-center gap-3 flex-wrap">
                     <h3 className="text-lg font-bold text-gray-900 dark:text-white">
                       {token.name}
                     </h3>
                     <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800 dark:bg-blue-900 dark:text-blue-200">
                       {token.symbol}
+                    </span>
+                    <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                      {token.decimals} decimals
                     </span>
                     {token.complianceAddress && (
                       <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
@@ -430,6 +606,30 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
                       </p>
                       <code className="block break-all text-xs text-gray-900 dark:text-white">
                         {token.adminAddress}
+                      </code>
+                    </div>
+                    
+                    <div>
+                      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                        Admin Balance:
+                      </p>
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                        {adminBalances[token._id || token.tokenAddress] ? (
+                          <>
+                            {adminBalances[token._id || token.tokenAddress].balance} {adminBalances[token._id || token.tokenAddress].symbol}
+                          </>
+                        ) : (
+                          <span className="text-gray-400">Loading...</span>
+                        )}
+                      </p>
+                    </div>
+                    
+                    <div>
+                      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                        Token Factory:
+                      </p>
+                      <code className="block break-all text-xs text-gray-900 dark:text-white">
+                        {TOKEN_CLONE_FACTORY_ADDRESS}
                       </code>
                     </div>
                     
@@ -530,11 +730,15 @@ export default function TokensList({ adminAddress, onSelectToken, refreshTrigger
                           className="w-24 rounded border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
                           placeholder="0.00"
                         />
-                        <span className="text-sm text-gray-700 dark:text-gray-300">ETH</span>
+                        <span className="text-sm text-gray-700 dark:text-gray-300">WEI</span>
                       </div>
                     ) : (
                       <p className="mt-1 text-lg font-bold text-gray-900 dark:text-white">
-                        {token.price !== undefined ? `${token.price} ETH` : 'Not set'}
+                        {tokenPrices[token._id || ''] !== undefined 
+                          ? `${tokenPrices[token._id || '']} wei` 
+                          : token.price !== undefined 
+                            ? `${token.price} wei (DB)` 
+                            : 'Not set'}
                       </p>
                     )}
                   </div>
