@@ -146,23 +146,37 @@ export async function getIdentityClaims(
     const claims: IdentityClaim[] = [];
 
     for (const topic of topics) {
-      // Get all issuers for this topic
-      const issuers = await identityContract.getClaimIssuersForTopic(topic);
-      
-      for (const issuer of issuers) {
-        try {
-          const claim = await identityContract.getClaim(topic, issuer);
-          claims.push({
-            topic: claim.topic,
-            scheme: claim.scheme,
-            issuer: claim.issuer,
-            signature: claim.signature,
-            data: claim.data,
-            uri: claim.uri,
-          });
-        } catch (err) {
-          console.warn(`Claim not found for topic ${topic} and issuer ${issuer}`);
+      try {
+        // Get all issuers for this topic
+        const issuers = await identityContract.getClaimIssuersForTopic(topic);
+        console.log(`Topic ${topic} has ${issuers.length} issuer(s)`);
+        
+        for (const issuer of issuers) {
+          try {
+            // First check if claim exists
+            const exists = await identityContract.claimExists(topic, issuer);
+            if (!exists) {
+              console.warn(`Claim does not exist for topic ${topic} and issuer ${issuer}`);
+              continue;
+            }
+            
+            // Get the full claim data
+            const claim = await identityContract.getClaim(topic, issuer);
+            claims.push({
+              topic: claim.topic,
+              scheme: claim.scheme,
+              issuer: claim.issuer,
+              signature: claim.signature,
+              data: claim.data,
+              uri: claim.uri,
+            });
+            console.log(`✅ Found claim: topic ${topic}, issuer ${issuer}`);
+          } catch (err) {
+            console.warn(`Error getting claim for topic ${topic} and issuer ${issuer}:`, err);
+          }
         }
+      } catch (err) {
+        console.warn(`Error getting issuers for topic ${topic}:`, err);
       }
     }
 

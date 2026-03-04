@@ -3,8 +3,8 @@ import IdentityRegistryABI from '../contracts/IdentityRegistry.abi.json';
 import IdentityCloneFactoryABI from '../contracts/IdentityCloneFactory.abi.json';
 
 // Contract addresses from smart_contract.txt
-export const IDENTITY_REGISTRY_ADDRESS = '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512';
-export const IDENTITY_FACTORY_ADDRESS = '0x098dA1cb1BcfDD6F71b59CAC9Df0fb186b36ACEF';
+export const IDENTITY_REGISTRY_ADDRESS = '0xDD75370cd0cd9810E164B5935AadbD31b8609A8b';
+export const IDENTITY_FACTORY_ADDRESS = '0x7210f8bF14C4a00a8E7bD67D35495913039d34c4';
 
 // Besu RPC URL 
 export const BESU_RPC_URL = 'https://besu1.proyectos.codecrypto.academy';

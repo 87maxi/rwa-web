@@ -6,9 +6,11 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { ClaimRequest } from '@/types/claim-request';
 import RequestDetailModal from './RequestDetailModal';
+import { useWallet } from '@/contexts/WalletContext';
+import { claimExists } from '@/lib/identity-claims';
 
 interface ClaimRequestsListProps {
   userAddress: string;
@@ -18,15 +20,60 @@ interface ClaimRequestsListProps {
 }
 
 export default function ClaimRequestsList({ userAddress, refreshTrigger, identityAddress, onClaimAdded }: ClaimRequestsListProps) {
+  const { provider } = useWallet();
   const [requests, setRequests] = useState<ClaimRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [selectedRequest, setSelectedRequest] = useState<ClaimRequest | null>(null);
+  const [claimsInContract, setClaimsInContract] = useState<Set<string>>(new Set());
+
+  const checkClaimsInContract = useCallback(async () => {
+    if (!identityAddress || identityAddress === '0x0000000000000000000000000000000000000000' || !provider) {
+      return;
+    }
+
+    try {
+      console.log('🔍 Checking which claims are in the identity contract...');
+      const claimsSet = new Set<string>();
+
+      // Check each approved request
+      const approvedRequests = requests.filter(r => r.status === 'approved');
+      
+      await Promise.all(
+        approvedRequests.map(async (request) => {
+          try {
+            const topic = Number(request.claimTopic);
+            const issuer = request.issuerAddress;
+            const exists = await claimExists(identityAddress, topic, issuer, provider);
+            
+            if (exists) {
+              const claimKey = `${topic}-${issuer.toLowerCase()}`;
+              claimsSet.add(claimKey);
+              console.log(`✅ Claim found in contract: Topic ${topic}, Issuer ${issuer}`);
+            }
+          } catch (err) {
+            console.warn(`Error checking claim for request ${request._id}:`, err);
+          }
+        })
+      );
+
+      setClaimsInContract(claimsSet);
+      console.log(`📋 Found ${claimsSet.size} claim(s) in identity contract`);
+    } catch (err) {
+      console.error('Error checking claims in contract:', err);
+    }
+  }, [requests, identityAddress, provider]);
 
   useEffect(() => {
     loadRequests();
   }, [userAddress, refreshTrigger, filter]);
+
+  useEffect(() => {
+    if (requests.length > 0 && identityAddress && identityAddress !== '0x0000000000000000000000000000000000000000' && provider) {
+      checkClaimsInContract();
+    }
+  }, [requests, identityAddress, provider, checkClaimsInContract]);
 
   const loadRequests = async () => {
     try {
@@ -56,6 +103,14 @@ export default function ClaimRequestsList({ userAddress, refreshTrigger, identit
     } finally {
       setLoading(false);
     }
+  };
+
+  const isClaimInContract = (request: ClaimRequest): boolean => {
+    if (request.status !== 'approved') {
+      return false;
+    }
+    const claimKey = `${Number(request.claimTopic)}-${request.issuerAddress.toLowerCase()}`;
+    return claimsInContract.has(claimKey);
   };
 
   const getStatusBadge = (status: string) => {
@@ -147,13 +202,18 @@ export default function ClaimRequestsList({ userAddress, refreshTrigger, identit
             >
               <div className="mb-3 flex items-start justify-between">
                 <div className="flex-1">
-                  <div className="mb-2 flex items-center gap-2">
+                  <div className="mb-2 flex items-center gap-2 flex-wrap">
                     <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${getStatusBadge(request.status)}`}>
                       {getStatusIcon(request.status)} {request.status.toUpperCase()}
                     </span>
                     <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-200">
                       Topic {request.claimTopic}
                     </span>
+                    {isClaimInContract(request) && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-800 dark:bg-purple-900 dark:text-purple-200">
+                        ⬆️ In Identity Contract
+                      </span>
+                    )}
                   </div>
                   
                   <div className="space-y-1">
@@ -233,9 +293,13 @@ export default function ClaimRequestsList({ userAddress, refreshTrigger, identit
           request={selectedRequest}
           onClose={() => setSelectedRequest(null)}
           identityAddress={identityAddress}
-          onClaimAdded={() => {
+          onClaimAdded={async () => {
             setSelectedRequest(null);
-            loadRequests();
+            await loadRequests();
+            // Check claims again after adding (wait a bit for blockchain to update)
+            setTimeout(() => {
+              checkClaimsInContract();
+            }, 1500);
             if (onClaimAdded) onClaimAdded();
           }}
         />

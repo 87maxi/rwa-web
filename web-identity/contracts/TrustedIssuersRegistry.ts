@@ -10,7 +10,7 @@
  * Transaction Hash: 0x5e750f5244089cf3ecb36867d6a75622d495257c7089350c2c5f7272cd1363a2
  */
 
-export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0" as const;
+export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0x575765B7082552EeE5BAC31C61D9625b3f6e5c43" as const;
 
 export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   {
@@ -296,5 +296,5 @@ export const NETWORK_CONFIG = {
 } as const;
 
 // Contract Owner Address
-export const CONTRACT_OWNER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
+export const CONTRACT_OWNER = "0x3a9B38FF944dbda3154c3b180Ad01139b2C395eE" as const;
 
