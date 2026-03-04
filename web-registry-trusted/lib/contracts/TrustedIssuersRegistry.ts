@@ -10,7 +10,7 @@
  * Transaction Hash: 0x5e750f5244089cf3ecb36867d6a75622d495257c7089350c2c5f7272cd1363a2
  */
 
-export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0" as const;
+export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0xa5e5E6Bd361b11bfDF46b3101108a517dfB063f0" as const;
 
 export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   {
@@ -290,11 +290,11 @@ export const TRUSTED_ISSUERS_REGISTRY_ABI = [
 
 // Network Configuration
 export const NETWORK_CONFIG = {
-  chainId: 31337,
-  chainName: "Anvil Local",
-  rpcUrl: "http://localhost:8545",
+  chainId: 81234,
+  chainName: "Besu CodeCrypto",
+  rpcUrl: "https://besu1.proyectos.codecrypto.academy",
 } as const;
 
 // Contract Owner Address
-export const CONTRACT_OWNER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
+export const CONTRACT_OWNER = "0x3a9B38FF944dbda3154c3b180Ad01139b2C395eE" as const;
 
