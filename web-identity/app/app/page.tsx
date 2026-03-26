@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { useWallet } from "@/contexts/WalletContext";
 import {
-  getIdentityRegistryContract,
   getIdentityCloneFactoryContract,
-  IDENTITY_REGISTRY_ADDRESS,
+  getUserIdentities,
+  getIdentityClaims,
+  IDENTITY_CLONE_FACTORY_ADDRESS,
+  CHAIN_ID,
 } from "@/lib/contracts";
 import ClaimRequestForm from "@/components/ClaimRequestForm";
 import ClaimRequestsList from "@/components/ClaimRequestsList";
@@ -37,42 +39,45 @@ export default function Home() {
     try {
       console.log("🔍 Verificando registro para:", address);
 
-      // First verify we're on the right network
       const network = await provider.getNetwork();
-      console.log("   Network chainId:", network.chainId);
+      console.log("   Network chainId:", network.chainId, "Expected:", CHAIN_ID);
 
-      if (network.chainId !== 81234n) {
-        throw new Error(`Wrong network! Please switch to Besu (chainId: 81234). Current: ${network.chainId}`);
+      if (network.chainId !== BigInt(CHAIN_ID)) {
+        throw new Error(`Wrong network! Please switch to Anvil (chainId: ${CHAIN_ID}). Current: ${network.chainId}`);
       }
 
-      const registryWithProvider = getIdentityRegistryContract(provider);
-      console.log("   Registry contract:", await registryWithProvider.getAddress());
+      const identities = await getUserIdentities(address);
+      console.log("   Identidades encontradas:", identities);
 
-      const registered = await registryWithProvider.isRegistered(address);
-      console.log("   Resultado:", registered ? "Registrado" : "No registrado");
-
+      const registered = identities.length > 0;
       setIsRegistered(registered);
 
       if (registered) {
-        const identity = await registryWithProvider.getIdentity(address);
+        const identity = identities[0];
         console.log("   Dirección de identidad:", identity);
         setIdentityAddress(identity);
+        
+        // Load claims from identity contract
+        const claims = await getIdentityClaims(identity, provider);
+        setIdentityClaims(claims);
       } else {
         setIdentityAddress("");
+        setIdentityClaims([]);
       }
     } catch (err) {
       console.error("Error checking registration:", err);
       const error = err as { code?: string; message?: string; reason?: string; data?: string };
 
-      // If it's a contract error, assume not registered
-      if (error.code === 'CALL_EXCEPTION') {
+      if (error.message?.includes('ABI mismatch') || error.message?.includes('not deployed')) {
+        setError(error.message);
+      } else if (error.code === 'CALL_EXCEPTION') {
         console.log("⚠️ Error en llamada al contrato");
         console.log("   Error data:", error.data);
         console.log("   Error reason:", error.reason);
-        console.log("   Asumiendo no registrado");
+        // For now, assume not registered but show error
         setIsRegistered(false);
         setIdentityAddress("");
-        setError("Cannot connect to contracts. Make sure you're on Besu network (chainId: 81234)");
+        setError(`Contract error. Make sure the IdentityCloneFactory is deployed at the correct address. Error: ${error.reason || 'ABI mismatch'}`);
       } else {
         setError(`Error checking registration: ${error.message || "Unknown error"}`);
       }
@@ -162,42 +167,16 @@ export default function Home() {
 
       const newIdentityAddress = event.args.identity;
       console.log("✅ Identidad creada:", newIdentityAddress);
-      setIdentityAddress(newIdentityAddress); // Set identity address immediately
-      setSuccess(`Identity created at ${newIdentityAddress}. Registering...`);
-
-      // Step 2: Register the identity in IdentityRegistry
-      console.log("📝 Preparando transacción para registrar identidad...");
-      const registry = getIdentityRegistryContract(signer);
-
-      // Check if already registered before attempting to register
-      const isAlreadyRegistered = await registry.isRegistered(signerAddress);
-      if (isAlreadyRegistered) {
-        console.log("⚠️ Address already registered, skipping registration");
-        const existingIdentity = await registry.getIdentity(signerAddress);
-        setIdentityAddress(existingIdentity);
-        setIsRegistered(true);
-        setSuccess(`Identity already registered at ${existingIdentity}!`);
-        return;
-      }
-
-      setSuccess("Waiting for registration signature... Check your wallet!");
-      console.log("⏳ Esperando segunda firma del usuario en la wallet...");
-
-      const registerTx = await registry.registerIdentity(signerAddress, newIdentityAddress);
-
-      console.log("✅ Registro firmado y enviado!");
-      console.log("   Transaction hash:", registerTx.hash);
-
-      setSuccess(`Registration sent! Hash: ${registerTx.hash.substring(0, 10)}... Waiting for confirmation...`);
-      const registerReceipt = await registerTx.wait();
-
-      if (!registerReceipt) {
-        throw new Error("Registration transaction receipt not received");
-      }
-
-      // Update state
+      
+      // With IdentityCloneFactory, the identity is created directly
+      // No need for separate registration step
+      setIdentityAddress(newIdentityAddress);
       setIsRegistered(true);
-      setSuccess(`Identity successfully created and registered at ${newIdentityAddress}!`);
+      setSuccess(`Identity successfully created at ${newIdentityAddress}!`);
+      
+      // Load claims from the new identity
+      const claims = await getIdentityClaims(newIdentityAddress, provider);
+      setIdentityClaims(claims);
     } catch (err) {
       console.error("Error creating identity:", err);
       let errorMessage = "Unknown error";
@@ -248,33 +227,22 @@ export default function Home() {
     setSuccess("");
 
     try {
-      const signer = await provider.getSigner();
-      const signerAddress = await signer.getAddress();
-
-      console.log("📝 Registrando identidad existente:", identityAddress);
-      const registry = getIdentityRegistryContract(signer);
-
-      setSuccess("Waiting for registration signature... Check your wallet!");
-      console.log("⏳ Esperando firma del usuario en la wallet...");
-
-      const registerTx = await registry.registerIdentity(signerAddress, identityAddress);
-
-      console.log("✅ Registro firmado y enviado!");
-      console.log("   Transaction hash:", registerTx.hash);
-
-      setSuccess(`Registration sent! Hash: ${registerTx.hash.substring(0, 10)}... Waiting for confirmation...`);
-      const registerReceipt = await registerTx.wait();
-
-      if (!registerReceipt) {
-        throw new Error("Registration transaction receipt not received");
+      // Verify identity exists on-chain
+      console.log("📝 Verifying identity:", identityAddress);
+      
+      const identities = await getUserIdentities(account);
+      const exists = identities.some(id => id.toLowerCase() === identityAddress.toLowerCase());
+      
+      if (exists) {
+        setIsRegistered(true);
+        setSuccess(`Identity verified at ${identityAddress}!`);
+        
+        // Load claims
+        const claims = await getIdentityClaims(identityAddress, provider);
+        setIdentityClaims(claims);
+      } else {
+        throw new Error("Identity not found in factory. It may have been created with a different owner.");
       }
-
-      // Update state
-      setIsRegistered(true);
-      setSuccess(`Identity successfully registered at ${identityAddress}!`);
-
-      // Recheck registration status to confirm
-      await checkRegistrationStatus(account);
     } catch (err) {
       console.error("Error registering identity:", err);
       let errorMessage = "Unknown error";
@@ -390,7 +358,7 @@ export default function Home() {
               Connect your crypto wallet to create and manage your on-chain identity.
             </p>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-500">
-              Identity Registry: {IDENTITY_REGISTRY_ADDRESS}
+              Identity Clone Factory: {IDENTITY_CLONE_FACTORY_ADDRESS}
             </p>
           </div>
 

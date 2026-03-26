@@ -45,6 +45,7 @@ echo -e "\n${BLUE}📍 Step 2: Starting applications...${NC}\n"
 # Start web-identity on port 4001
 echo -e "${GREEN}🌐 Starting web-identity on port 4001...${NC}"
 cd web-identity
+npm install
 npm run dev -- -p 4001 > ../logs/web-identity.log 2>&1 &
 WEB_IDENTITY_PID=$!
 echo -e "${GREEN}   PID: ${WEB_IDENTITY_PID}${NC}"
@@ -55,6 +56,7 @@ sleep 1
 # Start web-registry-trusted on port 4002
 echo -e "${GREEN}🎫 Starting web-registry-trusted on port 4002...${NC}"
 cd web-registry-trusted
+npm install
 npm run dev -- -p 4002 > ../logs/web-registry-trusted.log 2>&1 &
 WEB_REGISTRY_PID=$!
 echo -e "${GREEN}   PID: ${WEB_REGISTRY_PID}${NC}"
@@ -65,6 +67,7 @@ sleep 1
 # Start web-token on port 4003
 echo -e "${GREEN}🪙 Starting web-token on port 4003...${NC}"
 cd web-token
+npm install
 npm run dev -- -p 4003 > ../logs/web-token.log 2>&1 &
 WEB_TOKEN_PID=$!
 echo -e "${GREEN}   PID: ${WEB_TOKEN_PID}${NC}"

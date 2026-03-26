@@ -3,12 +3,18 @@
  * 
  * This file contains the ABI and deployed addresses for the TokenCloneFactory contract
  * 
- * Deployed on: Besu Network (https://besu1.proyectos.codecrypto.academy)
- * Factory Address: 0x95Ac1Bf6ca44bC847A78936d67556701a764dA84
+ * Contract addresses can be configured via environment variables:
+ * - NEXT_PUBLIC_TOKEN_CLONE_FACTORY_ADDRESS
+ * - NEXT_PUBLIC_TOKEN_IMPLEMENTATION_ADDRESS
+ * - NEXT_PUBLIC_CLAIM_TOPICS_REGISTRY_ADDRESS
+ * - NEXT_PUBLIC_COMPLIANCE_AGGREGATOR_ADDRESS
+ * - NEXT_PUBLIC_NETWORK (anvil, hardhat, besu, mainnet, sepolia, localhost)
  */
 
-export const TOKEN_CLONE_FACTORY_ADDRESS = "0xf4AC03d0be980f027887667025bB30ddB5c752Ea" as const;
-export const TOKEN_IMPLEMENTATION_ADDRESS = "" as const;
+export const TOKEN_CLONE_FACTORY_ADDRESS = process.env.NEXT_PUBLIC_TOKEN_CLONE_FACTORY_ADDRESS || "0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
+export const TOKEN_IMPLEMENTATION_ADDRESS = process.env.NEXT_PUBLIC_TOKEN_IMPLEMENTATION_ADDRESS || "0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
+export const CLAIM_TOPICS_REGISTRY_FACTORY_ADDRESS = process.env.NEXT_PUBLIC_CLAIM_TOPICS_REGISTRY_ADDRESS || "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0" as const;
+export const COMPLIANCE_AGGREGATOR_ADDRESS = process.env.NEXT_PUBLIC_COMPLIANCE_AGGREGATOR_ADDRESS || "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9" as const;
 
 export const TOKEN_CLONE_FACTORY_ABI =   [
   {
@@ -369,15 +375,13 @@ export const TOKEN_CLONE_FACTORY_ABI =   [
   }
 ] as const;
 
-// Network Configuration
 export const NETWORK_CONFIG = {
-  chainId: 31337,
-  chainName: "Anvil Local",
-  rpcUrl: "http://localhost:8545",
+  chainId: parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || '31337', 10),
+  chainName: process.env.NEXT_PUBLIC_CHAIN_NAME || "Anvil Local",
+  rpcUrl: process.env.NEXT_PUBLIC_RPC_URL || "http://localhost:8545",
 } as const;
 
-// Factory Owner Address
-export const FACTORY_OWNER = "0x1804c8AB1F12E6bbf3894d4083f33e07309d1f38" as const;
+export const FACTORY_OWNER = process.env.NEXT_PUBLIC_FACTORY_OWNER || "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
 
 // Gas Savings Information
 export const GAS_SAVINGS = {

@@ -3,14 +3,13 @@
  * 
  * This file contains the ABI and deployed address for the TrustedIssuersRegistry contract
  * 
- * Deployed on: Anvil Local Network (Chain ID: 31337)
- * Contract Address: 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
- * Deployer: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
- * Block: 3
- * Transaction Hash: 0x5e750f5244089cf3ecb36867d6a75622d495257c7089350c2c5f7272cd1363a2
+ * Contract addresses can be configured via environment variables:
+ * - NEXT_PUBLIC_TRUSTED_ISSUERS_REGISTRY_ADDRESS
+ * - NEXT_PUBLIC_NETWORK (anvil, hardhat, besu, mainnet, sepolia, localhost)
+ * - NEXT_PUBLIC_RPC_URL
  */
 
-export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0xa5e5E6Bd361b11bfDF46b3101108a517dfB063f0" as const;
+export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = process.env.NEXT_PUBLIC_TRUSTED_ISSUERS_REGISTRY_ADDRESS || "0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
 
 export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   {
@@ -288,13 +287,11 @@ export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   }
 ] as const;
 
-// Network Configuration
 export const NETWORK_CONFIG = {
-  chainId: 81234,
-  chainName: "Besu CodeCrypto",
-  rpcUrl: "https://besu1.proyectos.codecrypto.academy",
+  chainId: parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || '31337', 10),
+  chainName: process.env.NEXT_PUBLIC_CHAIN_NAME || "Anvil Local",
+  rpcUrl: process.env.NEXT_PUBLIC_RPC_URL || "http://localhost:8545",
 } as const;
 
-// Contract Owner Address
-export const CONTRACT_OWNER = "0x3a9B38FF944dbda3154c3b180Ad01139b2C395eE" as const;
+export const CONTRACT_OWNER = process.env.NEXT_PUBLIC_OWNER_ADDRESS || "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
 

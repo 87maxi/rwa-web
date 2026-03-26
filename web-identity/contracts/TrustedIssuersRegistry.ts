@@ -3,14 +3,18 @@
  * 
  * This file contains the ABI and deployed address for the TrustedIssuersRegistry contract
  * 
- * Deployed on: Besu Network (Chain ID: 81234)
- * Contract Address: 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
- * Deployer: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
- * Block: 3
- * Transaction Hash: 0x5e750f5244089cf3ecb36867d6a75622d495257c7089350c2c5f7272cd1363a2
+ * Deployed on: Anvil Local Network (Chain ID: 31337)
+ * RPC: http://localhost:8545
+ * Owner: 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+ * 
+ * Updated Contract Addresses:
+ * - TrustedIssuersRegistry: 0x5FbDB2315678afecb367f032d93F642f64180aa3
+ * - IdentityCloneFactory: 0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512
+ * - ClaimTopicsRegistryCloneFactory: 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0
+ * - ComplianceAggregator: 0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9
  */
 
-export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0x575765B7082552EeE5BAC31C61D9625b3f6e5c43" as const;
+export const TRUSTED_ISSUERS_REGISTRY_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
 
 export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   {
@@ -288,13 +292,13 @@ export const TRUSTED_ISSUERS_REGISTRY_ABI = [
   }
 ] as const;
 
-// Network Configuration
+// Network Configuration - Anvil Local
 export const NETWORK_CONFIG = {
-  chainId: 81234,
-  chainName: "Besu CodeCrypto",
-  rpcUrl: "https://besu1.proyectos.codecrypto.academy",
+  chainId: 31337,
+  chainName: "Anvil Local",
+  rpcUrl: "http://localhost:8545",
 } as const;
 
-// Contract Owner Address
-export const CONTRACT_OWNER = "0x3a9B38FF944dbda3154c3b180Ad01139b2C395eE" as const;
+// Contract Owner Address (Anvil default account)
+export const CONTRACT_OWNER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
 
